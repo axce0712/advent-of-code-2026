@@ -1,4 +1,6 @@
-﻿var ids = File.ReadLines("inputs/day01.txt")
+﻿using System.Numerics;
+
+var ids = File.ReadLines("inputs/day01.txt")
     .Select(long.Parse)
     .CountBy(x => x)
     .OrderBy(x => x.Value)
@@ -6,8 +8,12 @@
     .Select(kvp => kvp.Key)
     .ToList();
 
-Console.WriteLine(Product(ids.TakeLast(3)));
-Console.WriteLine(Product(ids.Take(3)));
-return;
+Console.WriteLine(ids.TakeLast(3).Product());
+Console.WriteLine(ids.Take(3).Product());
 
-static long Product(IEnumerable<long> xs) => xs.Aggregate(1L, (a, x) => a * x);
+internal static class Extensions
+{
+    public static T Product<T>(this IEnumerable<T> xs)
+        where T : IMultiplyOperators<T, T, T>, IMultiplicativeIdentity<T, T> =>
+        xs.Aggregate(T.MultiplicativeIdentity, (a, x) => a * x);
+}
