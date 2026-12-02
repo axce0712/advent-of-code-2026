@@ -12,13 +12,17 @@ Console.WriteLine(Robot.TravelFurthest(File.ReadAllText("inputs/day02.txt")));
 
 internal static class Robot
 {
+    private const string Pattern = "roygbv";
+
     public static int Travel(string program)
     {
-        var waypoints = new Waypoints();
+        var index = 0;
         var totalDistance = 0;
-        foreach (var target in program)
+        foreach (var c in program)
         {
-            totalDistance += waypoints.AdvanceTo(target);
+            var target = Pattern.IndexOf(c);
+            totalDistance += ((target - index + Pattern.Length - 1) % Pattern.Length) + 1;
+            index = target;
         }
 
         return totalDistance;
@@ -26,67 +30,34 @@ internal static class Robot
 
     public static int TravelFurthest(string program)
     {
-        var waypoints = new Waypoints();
-        var p = new RobotProgram(program);
-        var instructions = new HashSet<char>(program);
-        var totalDistance = 0;
-        while (instructions.Count > 0)
+        Span<int> counts = stackalloc int[Pattern.Length];
+        foreach (var c in program)
         {
-            var furthest = waypoints.FurthestDistance(instructions);
-            totalDistance += waypoints.AdvanceTo(furthest);
-            if (p.TryRelease(furthest))
-            {
-                instructions.Remove(furthest);
-            }
+            counts[Pattern.IndexOf(c)]++;
         }
 
-        return totalDistance;
-    }
-}
-
-internal sealed class Waypoints()
-{
-    private const string Pattern = "roygbv";
-    private int _index = 0;
-
-    public int AdvanceTo(char waypoint)
-    {
-        var distance = Distance(waypoint);
-        _index = (_index + distance) % Pattern.Length;
-        return distance;
-    }
-
-    private int Distance(char waypoint)
-    {
-        var index = _index;
-        var distance = 0;
-        do
+        var index = 0;
+        var total = 0;
+        while (true)
         {
-            index = (index + 1) % Pattern.Length;
-            distance++;
-        } while (Pattern[index] != waypoint);
+            var furthest = 0;
+            for (var d = Pattern.Length; d >= 1; d--)
+            {
+                if (counts[(index + d) % Pattern.Length] > 0)
+                {
+                    furthest = d;
+                    break;
+                }
+            }
 
-        return distance;
-    }
+            if (furthest == 0)
+            {
+                return total;
+            }
 
-    internal char FurthestDistance(IReadOnlySet<char> instructions)
-    {
-        return instructions.MaxBy(Distance);
-    }
-}
-
-internal ref struct RobotProgram
-{
-    private readonly Dictionary<char, int> _instructionCounts;
-
-    public RobotProgram(string pattern)
-    {
-        ArgumentOutOfRangeException.ThrowIfZero(pattern.Length);
-        _instructionCounts = pattern.CountBy(x => x).ToDictionary();
-    }
-
-    public bool TryRelease(char instruction)
-    {
-        return --_instructionCounts[instruction] == 0;
+            index = (index + furthest) % Pattern.Length;
+            counts[index]--;
+            total += furthest;
+        }
     }
 }
