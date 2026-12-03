@@ -41,11 +41,11 @@ internal static class Robot
         while (true)
         {
             var furthest = 0;
-            for (var d = Pattern.Length; d >= 1; d--)
+            for (var distance = Pattern.Length; distance >= 1; distance--)
             {
-                if (counts[(index + d) % Pattern.Length] > 0)
+                if (counts[(index + distance) % Pattern.Length] > 0)
                 {
-                    furthest = d;
+                    furthest = distance;
                     break;
                 }
             }
