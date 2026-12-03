@@ -1,48 +1,38 @@
 open System.IO
 
 let parseTrees (lines: seq<string>) : Set<int * int> =
-    let tryParseTree y line =
-        line
-        |> Seq.indexed
-        |> Seq.choose (fun (x, c) -> if c = '#' then Some(x, y) else None)
-
-    lines
-    |> Seq.indexed
-    |> Seq.collect (fun (y, line) -> tryParseTree y line)
+    seq {
+        for y, line in Seq.indexed lines do
+            for x, c in Seq.indexed line do
+                if c = '#' then yield x, y
+    }
     |> Set.ofSeq
 
 let isSquare (ax, ay) (bx, by) (trees: Set<int * int>) =
     let dx, dy = bx - ax, by - ay
-    
-    let mapping (x, y) (dx, dy) = (x + dx, y + dy), (x + dx, y + dy)
-    
-    let squarePositions =
-        [ (dx, dy); (-dy, dx); (-dx, -dy); (dy, -dx) ]
-        |> Seq.mapFold mapping (ax, ay)
-        |> fst
-        
-    squarePositions |> Seq.forall (fun (x, y) -> Set.contains (x, y) trees)
 
-let countSquares nextTreePredicate (trees: Set<int * int>) : int =
-    let folder squaresSoFar (tx, ty) =
-        let candidates =
-            trees
-            |> Set.filter (fun (x, y) -> nextTreePredicate (tx, ty) (x, y))
-        
-        let newSquares =
-            candidates |> Seq.sumBy (fun (cx, cy) -> if isSquare (cx, cy) (tx, ty) trees then 1 else 0)
-            
-        squaresSoFar + newSquares
-    
-    trees       
-    |> Set.fold folder 0
+    Set.contains (ax - dy, ay + dx) trees
+    && Set.contains (bx - dy, by + dx) trees
 
-let partOne = countSquares (fun (ax, ay) (bx, by) -> ay = by && ax < bx)
+let countSquares
+    (isEdge: int * int -> bool)
+    (candidatesFor: int * int -> seq<int * int>)
+    (trees: Set<int * int>)
+    : int =
+    trees
+    |> Seq.collect (fun a -> candidatesFor a |> Seq.map (fun b -> a, b))
+    |> Seq.filter (fun (ax, ay as a, (bx, by as b)) -> isEdge (bx - ax, by - ay) && isSquare a b trees)
+    |> Seq.length
 
-let partTwo = countSquares (fun (ax, ay) (bx, by) -> ay <= by && ax < bx)
+let partOne (trees: Set<int * int>) =
+    let rows = trees |> Seq.groupBy snd |> Map.ofSeq
+    countSquares (fun (dx, dy) -> dy = 0 && dx > 0) (fun (_, y) -> rows[y]) trees
+
+let partTwo (trees: Set<int * int>) =
+    countSquares (fun (dx, dy) -> dx > 0 && dy >= 0) (fun _ -> trees) trees
 
 let trees =
-    File.ReadLines (Path.Combine(__SOURCE_DIRECTORY__, "inputs", "day03.txt"))
+    File.ReadLines(Path.Combine(__SOURCE_DIRECTORY__, "inputs", "day03.txt"))
     |> parseTrees
 
 partOne trees
