@@ -1,5 +1,4 @@
 open System
-open System.Collections.Generic
 open System.IO
 
 type Button =
@@ -106,63 +105,47 @@ let applyWithGuard (button: Button) (value: int) : int =
     let newValue = apply button value
     guard (0, 9999) value newValue
 
-check 8196 (applyWithGuard (Multiply 2) 8196)
+check 8192 (applyWithGuard (Multiply 2) 4096)
+check 8192 (applyWithGuard (Multiply 2) 8192)
 
 let getStart buttons =
     buttons
-    |> List.choose (fun b ->
+    |> Seq.choose (fun b ->
         let value = apply b 0
         if value > 0 then Some value else None)
+    |> Set.ofSeq
+
+let step (apply: Button -> int -> int) (buttons: list<Button>) (values: Set<int>) : Set<int> =
+    seq {
+        for value in values do
+            for button in buttons do
+                apply button value
+    }
+    |> Set.ofSeq
 
 let partOne (buttons: list<Button>) =
-    let rest =
-        seq {
-            yield []
+    let rec loop acc n candidates =
+        if n = 0 then
+            acc
+        else
+            let next = step apply buttons candidates
+            loop (Set.union next acc) (n - 1) next
 
-            for b1 in buttons do
-                yield [ b1 ]
-
-                for b2 in buttons do
-                    yield [ b1; b2 ]
-        }
-
-    let startValues = getStart buttons
-    let seen = HashSet<int>(startValues)
-
-    for start in startValues do
-        for bs in rest do
-            let mutable current = start
-
-            for b in bs do
-                current <- apply b current
-                seen.Add(current) |> ignore
-
-    Seq.sum seen
+    let start = getStart buttons
+    let all = loop start 2 start
+    Seq.sum all
 
 let partTwo (buttons: list<Button>) =
     let rec loop acc candidates =
         if Set.isEmpty candidates then
             acc
         else
-            let nextValues =
-                seq {
-                    for value in candidates do
-                        for button in buttons do
-                            let newValue = applyWithGuard button value
+            let nextValues = step applyWithGuard buttons candidates
+            loop (Set.union nextValues acc) (Set.difference nextValues acc)
 
-                            if
-                                value <> newValue
-                                && not (Set.contains newValue acc)
-                            then
-                                yield newValue
-                }
-                |> Set.ofSeq
-
-            loop (Set.union nextValues acc) nextValues
-
-    let start = Set.ofList (getStart buttons)
+    let start = getStart buttons
     let all = loop start start
-    all |> Seq.sum
+    Seq.sum all
 
 let sample = parse "[9] [*9] [/2] [1->9] [oct] [bksp]"
 
