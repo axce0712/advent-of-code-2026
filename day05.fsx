@@ -1,4 +1,5 @@
 open System
+open System.Collections.Generic
 open System.IO
 
 type Button =
@@ -65,6 +66,7 @@ let replaceDigit (x, y) (value: int) =
     else
         loop 0 1 value
 
+check 808 (replaceDigit (1, 8) 101)
 check 8 (replaceDigit (0, 8) 0)
 check 18 (replaceDigit (0, 8) 10)
 
@@ -94,27 +96,25 @@ check 808 (apply (Replace(1, 8)) 101)
 check 173 (apply Oct 123)
 check 0 (apply Bksp 26 |> apply Bksp |> apply Bksp)
 
-let guard maxInclusive (oldValue, newValue) =
-    if newValue <= maxInclusive then
-        newValue
+let guard (minInclusive, maxInclusive) fallback value =
+    if minInclusive <= value && value <= maxInclusive then
+        value
     else
-        oldValue
+        fallback
 
 let applyWithGuard (button: Button) (value: int) : int =
     let newValue = apply button value
-    guard 9999 (value, newValue)
+    guard (0, 9999) value newValue
 
 check 8196 (applyWithGuard (Multiply 2) 8196)
 
-let getStartValues buttons =
+let getStart buttons =
     buttons
     |> List.choose (fun b ->
         let value = apply b 0
         if value > 0 then Some value else None)
 
 let partOne (buttons: list<Button>) =
-    let startValues = getStartValues buttons
-
     let rest =
         seq {
             yield []
@@ -126,12 +126,18 @@ let partOne (buttons: list<Button>) =
                     yield [ b1; b2 ]
         }
 
-    startValues
-    |> Seq.collect (fun start ->
-        rest
-        |> Seq.map (fun bs -> bs |> Seq.fold (fun acc b -> apply b acc) start))
-    |> Seq.distinct
-    |> Seq.sum
+    let startValues = getStart buttons
+    let seen = HashSet<int>(startValues)
+
+    for start in startValues do
+        for bs in rest do
+            let mutable current = start
+
+            for b in bs do
+                current <- apply b current
+                seen.Add(current) |> ignore
+
+    Seq.sum seen
 
 let partTwo (buttons: list<Button>) =
     let rec loop acc candidates =
@@ -154,13 +160,13 @@ let partTwo (buttons: list<Button>) =
 
             loop (Set.union nextValues acc) nextValues
 
-    let start = Set.ofList (getStartValues buttons)
+    let start = Set.ofList (getStart buttons)
     let all = loop start start
     all |> Seq.sum
 
 let sample = parse "[9] [*9] [/2] [1->9] [oct] [bksp]"
 
-getStartValues sample
+getStart sample
 
 partOne sample
 
