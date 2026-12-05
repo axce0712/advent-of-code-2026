@@ -51,23 +51,21 @@ let parse (input: string) =
 
     List.ofSeq result
 
-let replaceDigit (x, y) (value: int) =
-    let rec loop acc n value =
-        if value = 0 then
-            acc
-        else
-            let a = value % 10
-            let b = if a = x then y else a
-            loop (acc + b * n) (n * 10) (value / 10)
+let replaceDigit (target, newDigit) (value: int) =
+    let replace digit =
+        if digit = target then newDigit else digit
 
-    if value = 0 then
-        if x = 0 then y else 0
-    else
-        loop 0 1 value
+    let rec loop acc n value =
+        let acc = acc + replace (value % 10) * n
+
+        if value < 10 then acc else loop acc (n * 10) (value / 10)
+
+    loop 0 1 value
 
 check 808 (replaceDigit (1, 8) 101)
 check 8 (replaceDigit (0, 8) 0)
 check 18 (replaceDigit (0, 8) 10)
+check 11 (replaceDigit (2, 8) 11)
 
 let toOct value =
     let rec loop acc n value =
@@ -83,7 +81,7 @@ let apply (button: Button) (value: int) : int =
     | Append x -> value * 10 + x
     | Multiply x -> value * x
     | Divide x -> value / x
-    | Replace (x, y) -> replaceDigit (x, y) value
+    | Replace(x, y) -> replaceDigit (x, y) value
     | Oct -> toOct value
     | Bksp -> value / 10
 
