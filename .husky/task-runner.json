@@ -6,6 +6,12 @@
          "command": "dotnet",
          "args": [ "csharpier", "format", "${staged}" ],
          "include": [ "**/*.cs" ]
+      },
+      {
+         "name": "Run fantomas",
+         "command": "dotnet",
+         "args": [ "fantomas", "${staged}" ],
+         "include": [ "**/*.fs", "**/*.fsx", "**/*.fsi" ]
       }
    ]
 }
