@@ -36,8 +36,8 @@ check (Append 9) (parseButton ("[9]".AsSpan()))
 check (Multiply 9) (parseButton ("[*9]".AsSpan()))
 check (Divide 2) (parseButton ("[/2]".AsSpan()))
 check (Replace(1, 9)) (parseButton ("[1->9]".AsSpan()))
-check (Oct) (parseButton ("[oct]".AsSpan()))
-check (Bksp) (parseButton ("[bksp]".AsSpan()))
+check Oct (parseButton ("[oct]".AsSpan()))
+check Bksp (parseButton ("[bksp]".AsSpan()))
 
 let parse (input: string) =
     let span = input.AsSpan()
@@ -115,37 +115,36 @@ let getStart buttons =
         if value > 0 then Some value else None)
     |> Set.ofSeq
 
-let step (apply: Button -> int -> int) (buttons: list<Button>) (values: Set<int>) : Set<int> =
+let step (applyFn: Button -> int -> int) (buttons: list<Button>) (xs: Set<int>) : Set<int> =
     seq {
-        for value in values do
+        for value in xs do
             for button in buttons do
-                apply button value
+                applyFn button value
     }
     |> Set.ofSeq
 
 let partOne (buttons: list<Button>) =
-    let rec loop acc n candidates =
-        if n = 0 then
-            acc
-        else
-            let next = step apply buttons candidates
-            loop (Set.union next acc) (n - 1) next
-
-    let start = getStart buttons
-    let all = loop start 2 start
-    Seq.sum all
+    getStart buttons
+    |> Seq.unfold (fun xs -> Some(xs, step apply buttons xs))
+    |> Seq.take 3
+    |> Set.unionMany
+    |> Seq.sum
 
 let partTwo (buttons: list<Button>) =
-    let rec loop acc candidates =
-        if Set.isEmpty candidates then
-            acc
+    let generator (acc, xs) =
+        if Set.isEmpty xs then
+            None
         else
-            let nextValues = step applyWithGuard buttons candidates
-            loop (Set.union nextValues acc) (Set.difference nextValues acc)
+            let next = step applyWithGuard buttons xs
+            Some(acc, (Set.union next acc, Set.difference next acc))
 
     let start = getStart buttons
-    let all = loop start start
-    Seq.sum all
+
+    (start, start)
+    |> Seq.unfold generator
+    |> Seq.tryLast
+    |> Option.map Seq.sum
+    |> Option.defaultValue 0
 
 let sample = parse "[9] [*9] [/2] [1->9] [oct] [bksp]"
 
