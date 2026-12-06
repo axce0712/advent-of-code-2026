@@ -69,7 +69,7 @@ let toArray (shape: Map<int, Set<int>>) : (Map<int, int> * int[][]) =
 
     idMapping, arr
 
-let count (lookup: int[][]) (idx: int) : int =
+let count (lookup: int[][]) (idx: int) =
     let dist = Array.create lookup.Length -1
     dist[idx] <- 0
     let queue = Queue [ idx ]
@@ -84,12 +84,15 @@ let count (lookup: int[][]) (idx: int) : int =
                 dist[y] <- dist[x] + 1
                 queue.Enqueue y
 
-    dist[last]
+    dist
 
-let findMiddle (shape: Map<int, Set<int>>) : int =
+let partOne (shape: Map<int, Set<int>>) : int =
     let idMapping, arr = toArray shape
 
-    idMapping |> Map.toSeq |> Seq.minBy (fun (_, idx) -> count arr idx) |> fst
+    idMapping
+    |> Map.toSeq
+    |> Seq.minBy (fun (_, idx) -> count arr idx |> Array.max)
+    |> fst
 
 let instructionManual =
     "7-8
@@ -102,13 +105,44 @@ let instructionManual =
 
 let sample = instructionManual |> _.Split('\n') |> parse |> normalize
 
-let arr = toArray sample
+let mapping, arr = toArray sample
 
-findMiddle sample
+let distance (x1, y1) (x2, y2) = abs (x1 - x2) + abs (y1 - y2)
+
+check 3 (distance (11, 20) (10, 22))
+check 1 (distance (11, 20) (12, 20))
+
+let diamond (x, y) d =
+    seq {
+        for dx in -d .. d do
+            let dy = d - abs dx
+            yield (x + dx, y + dy)
+            yield (x + dx, y - dy)
+    }
+    |> Seq.distinct
+
+let locate (a, dA) (b, dB) (c, dC) =
+    diamond a dA
+    |> Seq.filter (fun p -> distance p b = dB)
+    |> Seq.filter (fun p -> distance p c = dC)
+    |> Seq.exactlyOne
+
+check (12, 22) (locate ((11, 20), 3) ((10, 22), 2) ((12, 20), 2))
+
+let partTwo (id1, a) (id2, b) (id3, c) (targetId: int) (shape: Map<int, Set<int>>) : int * int =
+    let mapping, arr = toArray shape
+
+    let dA = count arr (mapping[id1]) |> Array.item mapping[targetId]
+    let dB = count arr (mapping[id2]) |> Array.item mapping[targetId]
+    let dC = count arr (mapping[id3]) |> Array.item mapping[targetId]
+
+    locate (a, dA) (b, dB) (c, dC)
 
 let input =
     File.ReadLines(Path.Combine(__SOURCE_DIRECTORY__, "inputs", "day06.txt"))
 
 let shape = input |> parse |> normalize
 
-findMiddle shape
+partOne shape
+
+partTwo (1, (47, 30)) (2, (29, 59)) (3, (56, 35)) 2026 shape
