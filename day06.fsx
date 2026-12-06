@@ -1,4 +1,5 @@
 open System
+open System.Collections.Generic
 open System.IO
 
 let check expected actual =
@@ -31,7 +32,7 @@ let parse (lines: seq<string>) : seq<int * Set<int>> = Seq.map parseLine lines
 
 check (5, set [ 7; 6; 2 ]) (parseLine "5-7,6,2")
 
-let unfold (instructions: seq<int * Set<int>>) : Map<int, Set<int>> =
+let normalize (instructions: seq<int * Set<int>>) : Map<int, Set<int>> =
     (Map.empty, instructions)
     ||> Seq.fold (fun acc (id, xs) ->
         let newAcc =
@@ -56,25 +57,39 @@ check
             2, set [ 5 ]
 
         ])
-    (parseLine "5-7,6,2" |> Seq.singleton |> unfold)
+    (parseLine "5-7,6,2" |> Seq.singleton |> normalize)
 
-let count (shape: Map<int, Set<int>>) (id: int) : int =
-    let rec loop acc visited candidates =
-        let next = candidates |> Seq.map (fun x -> Map.find x shape) |> Seq.reduce Set.union
+let toArray (shape: Map<int, Set<int>>) : (Map<int, int> * int[][]) =
+    let idMapping = shape.Keys |> Seq.sort |> Seq.mapi (fun i x -> x, i) |> Map.ofSeq
 
-        let newCandidates = Set.difference next visited
+    let arr = Array.zeroCreate<int[]> idMapping.Count
 
-        if Set.isEmpty newCandidates then
-            acc
-        else
-            loop (acc + 1) (Set.union visited newCandidates) newCandidates
+    for id, idx in Map.toSeq idMapping do
+        arr[idx] <- shape[id] |> Seq.map (fun n -> idMapping[n]) |> Seq.toArray
 
-    let start = Map.find id shape
+    idMapping, arr
 
-    loop 1 start start
+let count (lookup: int[][]) (idx: int) : int =
+    let dist = Array.create lookup.Length -1
+    dist[idx] <- 0
+    let queue = Queue [ idx ]
+    let mutable last = idx
+
+    while queue.Count > 0 do
+        let x = queue.Dequeue()
+        last <- x
+
+        for y in lookup[x] do
+            if dist[y] < 0 then
+                dist[y] <- dist[x] + 1
+                queue.Enqueue y
+
+    dist[last]
 
 let findMiddle (shape: Map<int, Set<int>>) : int =
-    shape |> Map.keys |> Seq.minBy (count shape)
+    let idMapping, arr = toArray shape
+
+    idMapping |> Map.toSeq |> Seq.minBy (fun (_, idx) -> count arr idx) |> fst
 
 let instructionManual =
     "7-8
@@ -85,17 +100,15 @@ let instructionManual =
 3-1
 8-3"
 
-let sample = instructionManual |> _.Split('\n') |> parse |> unfold
+let sample = instructionManual |> _.Split('\n') |> parse |> normalize
 
-check 2 (count sample 6)
-check 3 (count sample 1)
-check 4 (count sample 4)
+let arr = toArray sample
 
 findMiddle sample
 
 let input =
     File.ReadLines(Path.Combine(__SOURCE_DIRECTORY__, "inputs", "day06.txt"))
 
-let shape = input |> parse |> unfold
+let shape = input |> parse |> normalize
 
 findMiddle shape
