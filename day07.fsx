@@ -49,51 +49,12 @@ check ("A", At(10606, 13707)) (parseInstruction "A is at 10606,13707")
 check ("B", From("A", (17, -161))) (parseInstruction "B is +17,-161 from A")
 check ("SHOVEL", (Between("F", "C"))) (parseInstruction "SHOVEL is between F and C")
 
-let parseInstructions (lines: seq<string>) : list<string * Instruction> =
-    lines |> Seq.map parseInstruction |> Seq.toList
-
-let eval startLocation (instructions: Map<string, Instruction>) : int * int =
-    let rec loop i =
-        match i with
-        | Between(l1, l2) ->
-            let x1, y1 = loop (Map.find l1 instructions)
-            let x2, y2 = loop (Map.find l2 instructions)
-            (x1 + x2) / 2, (y1 + y2) / 2
-        | From(l, (dx, dy)) ->
-            let x, y = loop (Map.find l instructions)
-            x + dx, y + dy
-        | At(x, y) -> x, y
-
-    let start = Map.find startLocation instructions
-    loop start
-
-let namesOn (l, i) =
-    match i with
-    | At _ -> [ l ]
-    | From(lo, _) -> [ l; lo ]
-    | Between(l1, l2) -> [ l; l1; l2 ]
-
-let collect target (instructions: (string * Instruction) list) =
-    let graph =
-        instructions
-        |> List.collect (fun ins ->
-            let names = namesOn ins
-            names |> List.map (fun n -> n, names))
-        |> List.groupBy fst
-        |> List.map (fun (n, pairs) -> n, pairs |> List.collect snd |> set)
-        |> Map.ofList
-
-    let rec visit visited name =
-        if Set.contains name visited then
-            visited
-        else
-            graph[name] |> Set.fold visit (Set.add name visited)
-
-    visit Set.empty target
-
-let partOne instructions = eval "SHOVEL" instructions
-
-let partTwo instructions = eval "X" instructions
+let parseInstructions (lines: seq<string>) : Map<string, Set<Instruction>> =
+    lines
+    |> Seq.map parseInstruction
+    |> Seq.groupBy fst
+    |> Seq.map (fun (l, is) -> l, is |> Seq.map snd |> Set.ofSeq)
+    |> Map.ofSeq
 
 let sample =
     "A is at 10606,13707
@@ -106,27 +67,62 @@ F is at 9960,13817
 D is between E and B"
         .Split("\n")
 
-parseInstructions sample |> Map.ofList |> eval "SHOVEL"
+parseInstructions sample
+
+let tryEvaluate startLocation (instructions: Map<string, Set<Instruction>>) : (int * int) option =
+    let rec resolve visiting name =
+        if Set.contains name visiting then
+            None
+        else
+            match Map.tryFind name instructions with
+            | None -> None
+            | Some defs -> defs |> Seq.tryPick (evalInstruction (Set.add name visiting))
+
+    and evalInstruction visiting i =
+        match i with
+        | At(x, y) -> Some(x, y)
+        | From(l, (dx, dy)) -> resolve visiting l |> Option.map (fun (x, y) -> x + dx, y + dy)
+        | Between(l1, l2) ->
+            match resolve visiting l1, resolve visiting l2 with
+            | Some(x1, y1), Some(x2, y2) -> Some((x1 + x2) / 2, (y1 + y2) / 2)
+            | _ -> None
+
+    resolve Set.empty startLocation
+
+parseInstructions sample |> tryEvaluate "SHOVEL"
+
+let partOne instructions = tryEvaluate "SHOVEL" instructions
 
 let input =
     File.ReadLines(Path.Combine(__SOURCE_DIRECTORY__, "inputs", "day07.txt"))
     |> parseInstructions
 
-partOne (Map.ofList input)
+partOne input
 
-collect "X" input |> _.Count
+let collect target (instructions: Map<string, Set<Instruction>>) =
+    let namesOn name instruction =
+        match instruction with
+        | At _ -> [ name ]
+        | From(l, _) -> [ name; l ]
+        | Between(l1, l2) -> [ name; l1; l2 ]
 
-let tryFindLocation target instructions =
-    instructions
-    |> Map.filter (fun k i ->
-        k = target
-        || match i with
-           | Between(l1, l2) -> l1 = target || l2 = target
-           | From(l, _) -> l = target
-           | At _ -> false)
+    let graph =
+        [
+            for KeyValue(name, defs) in instructions do
+                for instruction in defs do
+                    let names = namesOn name instruction
 
-tryFindLocation "X" input
-tryFindLocation "BFD" input
-tryFindLocation "PGDNWP" input
-tryFindLocation "HNWMTF" input
-tryFindLocation "WMPV" input
+                    for n in names do
+                        yield n, names
+        ]
+        |> List.groupBy fst
+        |> List.map (fun (n, pairs) -> n, pairs |> List.collect snd |> set)
+        |> Map.ofList
+
+    let rec visit visited name =
+        if Set.contains name visited then
+            visited
+        else
+            graph[name] |> Set.fold visit (Set.add name visited)
+
+    visit Set.empty target
