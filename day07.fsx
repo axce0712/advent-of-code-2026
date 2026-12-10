@@ -90,89 +90,194 @@ let tryEvaluate startLocation (instructions: Map<string, Set<Instruction>>) : (i
     resolve Set.empty startLocation
 
 type Equation =
-    { Terms: Map<string, float>
-      X: float
-      Y: float }
+    {
+        Terms: Map<string, decimal>
+        X: decimal
+        Y: decimal
+    }
 
 let toEquation (l: string) (i: Instruction) : Equation =
     match i with
     | At(x, y) ->
-        { Terms = Map.ofList [ l, 1 ]
-          X = x
-          Y = y }
+        {
+            Terms = Map.ofList [ (l, 1m) ]
+            X = decimal x
+            Y = decimal y
+        }
     | From(lo, (dx, dy)) ->
-        { Terms = Map.ofList [ (l, 1); (lo, -1) ]
-          X = dx
-          Y = dy }
+        {
+            Terms = Map.ofList [ (l, 1m); (lo, -1m) ]
+            X = decimal dx
+            Y = decimal dy
+        }
     | Between(l1, l2) ->
-        { Terms = Map.ofList [ (l1, 1); (l2, 1); (l, -2) ]
-          X = 0
-          Y = 0 }
+        {
+            Terms = Map.ofList [ (l1, 1m); (l2, 1m); (l, -2m) ]
+            X = 0m
+            Y = 0m
+        }
 
 check
-    { Terms = Map.ofList [ "A", 1 ]
-      X = 10606
-      Y = 13707 }
+    {
+        Terms = Map.ofList [ ("A", 1m) ]
+        X = 10606m
+        Y = 13707m
+    }
     (toEquation "A" (At(10606, 13707)))
 
 check
-    { Terms = Map.ofList [ ("A", 1); ("B", -1) ]
-      X = 17
-      Y = -161 }
+    {
+        Terms = Map.ofList [ ("A", 1m); ("B", -1m) ]
+        X = 17m
+        Y = -161m
+    }
     (toEquation "A" (From("B", (17, -161))))
 
 check
-    { Terms = Map.ofList [ ("F", 1); ("C", 1); ("SHOVEL", -2) ]
-      X = 0
-      Y = 0 }
+    {
+        Terms = Map.ofList [ ("F", 1m); ("C", 1m); ("SHOVEL", -2m) ]
+        X = 0m
+        Y = 0m
+    }
     (toEquation "SHOVEL" (Between("F", "C")))
 
-let tryEval (equation: Equation) : Option<float * float> =
-    let nonZeroTerms = equation.Terms |> Map.filter (fun _ v -> v <> 0.0)
-    
-    match Map.count nonZeroTerms with
-    | 1 ->
-        match nonZeroTerms |> Seq.head |> _.Value with
-        | 1.0 -> Some(equation.X, equation.Y)
-        | n -> Some(equation.X / n, equation.Y / n)
-    | _ -> None
-
-check (Some (2.0, 2.0)) (tryEval { Terms = Map.ofList [ ("A", 1) ]; X = 2; Y = 2 })
-check (Some (2.0, 2.0)) (tryEval { Terms = Map.ofList [ ("A", 2) ]; X = 4; Y = 4 })
-check None (tryEval { Terms = Map.ofList [ ("A", 1); ("B", -1) ]; X = 4; Y = 4 })
-
-let scale (k: float) (eq : Equation) : Equation =
-    { Terms = eq.Terms |> Map.map (fun _ v -> v * k) |> Map.filter (fun _ v -> v <> 0.0)
-      X = eq.X * k
-      Y = eq.Y * k }
+let scale (k: decimal) (eq: Equation) : Equation =
+    {
+        Terms = eq.Terms |> Map.map (fun _ v -> v * k) |> Map.filter (fun _ v -> v <> 0m)
+        X = eq.X * k
+        Y = eq.Y * k
+    }
 
 check
-    { Terms = Map.ofList [ ("F", 2); ("C", 2); ("SHOVEL", -4) ]
-      X = 0
-      Y = 0 }
-    (toEquation "SHOVEL" (Between("F", "C")) |> scale 2)
-    
-check
-    { Terms = Map.ofList [ ("A", 2); ("B", -2) ]
-      X = 34
-      Y = -322 }
-    (toEquation "A" (From("B", (17, -161))) |> scale 2)
+    {
+        Terms = Map.ofList [ ("F", 2m); ("C", 2m); ("SHOVEL", -4m) ]
+        X = 0m
+        Y = 0m
+    }
+    (toEquation "SHOVEL" (Between("F", "C")) |> scale 2m)
 
-let calcPivot l equation =
+check
+    {
+        Terms = Map.ofList [ ("A", 2m); ("B", -2m) ]
+        X = 34m
+        Y = -322m
+    }
+    (toEquation "A" (From("B", (17, -161))) |> scale 2m)
+
+let normalize l equation =
     let coefficient = equation.Terms |> Map.find l
-    scale (1.0 / coefficient) equation
-    
+    scale (1m / coefficient) equation
+
 check
-    { Terms = Map.ofList [("D", 1.0); ("B", -0.5); ("E", -0.5)]
-      X = 0
-      Y = 0 }
-    (toEquation "D" (Between("E", "B")) |> calcPivot "D")
+    {
+        Terms = Map.ofList [ ("D", 1m); ("B", -0.5m); ("E", -0.5m) ]
+        X = 0m
+        Y = 0m
+    }
+    (toEquation "D" (Between("E", "B")) |> normalize "D")
 
-parseInstructions sample |> Map.fold (fun acc l i -> i |> Set.map (toEquation l) |> Set.union acc) Set.empty
+parseInstructions sample
+|> Map.fold (fun acc l i -> i |> Set.map (toEquation l) |> Set.union acc) Set.empty
 
-parseInstructions sample |> tryEvaluate "SHOVEL"
+let diff (eq1: Equation) (eq2: Equation) : Equation =
+    let all = Set.union (Set.ofSeq eq1.Terms.Keys) (Set.ofSeq eq2.Terms.Keys)
+
+    let newTerms =
+        (Map.empty, all)
+        ||> Set.fold (fun acc l ->
+            match Map.tryFind l eq2.Terms, Map.tryFind l eq1.Terms with
+            | Some c2, Some c1 when c2 - c1 = 0m -> acc
+            | Some c2, Some c1 -> Map.add l (c2 - c1) acc
+            | Some c2, None -> Map.add l c2 acc
+            | None, Some c1 -> Map.add l (-c1) acc
+            | None, None -> failwith "At least one of the equations should have a coefficient")
+
+    {
+        Terms = newTerms
+        X = eq2.X - eq1.X
+        Y = eq2.Y - eq1.Y
+    }
+
+check
+    {
+        Terms = Map.ofList [ ("SHOVEL", -2m); ("F", 1m) ]
+        X = 91m
+        Y = -60m
+    }
+    (diff
+        {
+            Terms = Map.ofList [ ("C", 1m) ]
+            X = -91m
+            Y = 60m
+        }
+        {
+            Terms = Map.ofList [ ("SHOVEL", -2m); ("C", 1m); ("F", 1m) ]
+            X = 0m
+            Y = 0m
+        })
+
+let subtract target (eq1: Equation) (eq2: Equation) : Equation =
+    let eq2' = normalize target eq2
+    let eq1' = normalize target eq1
+    diff eq1' eq2'
+
+check
+    {
+        Terms = Map.ofList [ ("F", 1m); ("SHOVEL", -2m) ]
+        X = 91m
+        Y = -60m
+    }
+    (subtract
+        "C"
+        {
+            Terms = Map.ofList [ ("C", 1m) ]
+            X = -91m
+            Y = 60m
+        }
+        {
+            Terms = Map.ofList [ ("SHOVEL", -2m); ("C", 1m); ("F", 1m) ]
+            X = 0m
+            Y = 0m
+        })
+
+let equations =
+    parseInstructions sample
+    |> Map.fold (fun acc l i -> i |> Set.map (toEquation l) |> Set.union acc) Set.empty
+
+let start = Seq.find (fun eq -> eq.Terms |> Map.containsKey "SHOVEL") equations
+
+let solve target (instructions: Map<string, Set<Instruction>>) : decimal * decimal =
+    let rec loop (eqs: Set<Equation>) (eq: Equation) =
+        if Map.count eq.Terms = 1 then
+            let normalized = normalize target eq
+            normalized.X, normalized.Y
+        else
+            let next, nextEq =
+                eq.Terms.Keys
+                |> Seq.filter (fun e -> e <> target)
+                |> Seq.collect (fun e ->
+                    eqs
+                    |> Seq.filter (fun eq -> eq.Terms |> Map.containsKey e)
+                    |> Seq.map (fun eq -> e, eq))
+                |> Seq.head
+
+            let newEq = subtract next nextEq eq
+            loop (Set.remove nextEq eqs) newEq
+
+    let equations =
+        instructions
+        |> Map.fold (fun acc l i -> i |> Set.map (toEquation l) |> Set.union acc) Set.empty
+
+    let start = Seq.find (fun eq -> eq.Terms |> Map.containsKey target) equations
+    loop (Set.remove start equations) start
+
+solve "SHOVEL" (parseInstructions sample)
+
+parseInstructions sample |> solve "SHOVEL"
 
 let partOne instructions = tryEvaluate "SHOVEL" instructions
+
+let partTwo instructions = solve "X" instructions
 
 let input =
     File.ReadLines(Path.Combine(__SOURCE_DIRECTORY__, "inputs", "day07.txt"))
@@ -180,30 +285,4 @@ let input =
 
 partOne input
 
-let collect target (instructions: Map<string, Set<Instruction>>) =
-    let namesOn name instruction =
-        match instruction with
-        | At _ -> [ name ]
-        | From(l, _) -> [ name; l ]
-        | Between(l1, l2) -> [ name; l1; l2 ]
-
-    let graph =
-        [ for KeyValue(name, defs) in instructions do
-              for instruction in defs do
-                  let names = namesOn name instruction
-
-                  for n in names do
-                      yield n, names ]
-        |> List.groupBy fst
-        |> List.map (fun (n, pairs) -> n, pairs |> List.collect snd |> set)
-        |> Map.ofList
-
-    let rec visit visited name =
-        if Set.contains name visited then
-            visited
-        else
-            graph[name] |> Set.fold visit (Set.add name visited)
-
-    visit Set.empty target
-
-collect "X" input |> Set.count
+partTwo input
