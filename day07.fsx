@@ -56,19 +56,6 @@ let parseInstructions (lines: seq<string>) : Map<string, Set<Instruction>> =
     |> Seq.map (fun (l, is) -> l, is |> Seq.map snd |> Set.ofSeq)
     |> Map.ofSeq
 
-let sample =
-    "A is at 10606,13707
-B is +17,-161 from A
-C is -91,+60 from D
-E is at 10379,13888
-G is +0,-0 from H
-SHOVEL is between F and C
-F is at 9960,13817
-D is between E and B"
-        .Split("\n")
-
-parseInstructions sample
-
 let tryEvaluate startLocation (instructions: Map<string, Set<Instruction>>) : (int * int) option =
     let rec resolve visiting name =
         if Set.contains name visiting then
@@ -176,9 +163,6 @@ check
     }
     (toEquation "D" (Between("E", "B")) |> normalize "D")
 
-parseInstructions sample
-|> Map.fold (fun acc l i -> i |> Set.map (toEquation l) |> Set.union acc) Set.empty
-
 let diff (eq1: Equation) (eq2: Equation) : Equation =
     let all = Set.union (Set.ofSeq eq1.Terms.Keys) (Set.ofSeq eq2.Terms.Keys)
 
@@ -216,60 +200,46 @@ check
             Y = 0m
         })
 
-let subtract target (eq1: Equation) (eq2: Equation) : Equation =
-    let eq2' = normalize target eq2
-    let eq1' = normalize target eq1
-    diff eq1' eq2'
-
-check
-    {
-        Terms = Map.ofList [ ("F", 1m); ("SHOVEL", -2m) ]
-        X = 91m
-        Y = -60m
-    }
-    (subtract
-        "C"
-        {
-            Terms = Map.ofList [ ("C", 1m) ]
-            X = -91m
-            Y = 60m
-        }
-        {
-            Terms = Map.ofList [ ("SHOVEL", -2m); ("C", 1m); ("F", 1m) ]
-            X = 0m
-            Y = 0m
-        })
-
-let equations =
-    parseInstructions sample
-    |> Map.fold (fun acc l i -> i |> Set.map (toEquation l) |> Set.union acc) Set.empty
-
-let start = Seq.find (fun eq -> eq.Terms |> Map.containsKey "SHOVEL") equations
-
 let solve target (instructions: Map<string, Set<Instruction>>) : decimal * decimal =
-    let rec loop (eqs: Set<Equation>) (eq: Equation) =
-        if Map.count eq.Terms = 1 then
-            let normalized = normalize target eq
-            normalized.X, normalized.Y
-        else
-            let next, nextEq =
-                eq.Terms.Keys
-                |> Seq.filter (fun e -> e <> target)
-                |> Seq.collect (fun e ->
-                    eqs
-                    |> Seq.filter (fun eq -> eq.Terms |> Map.containsKey e)
-                    |> Seq.map (fun eq -> e, eq))
-                |> Seq.head
+    let rec loop solved remaining =
+        match remaining with
+        | [] -> solved
+        | eq :: rest when Map.isEmpty eq.Terms -> loop solved rest
+        | eq :: rest ->
+            let name = Seq.head eq.Terms.Keys
+            let pivot = normalize name eq
 
-            let newEq = subtract next nextEq eq
-            loop (Set.remove nextEq eqs) newEq
+            let eliminate e =
+                match Map.tryFind name e.Terms with
+                | Some k -> diff (scale k pivot) e
+                | None -> e
+
+            loop (pivot :: List.map eliminate solved) (List.map eliminate rest)
 
     let equations =
         instructions
         |> Map.fold (fun acc l i -> i |> Set.map (toEquation l) |> Set.union acc) Set.empty
+        |> Set.toList
 
-    let start = Seq.find (fun eq -> eq.Terms |> Map.containsKey target) equations
-    loop (Set.remove start equations) start
+    let result =
+        loop [] equations
+        |> List.find (fun eq -> Map.count eq.Terms = 1 && Map.containsKey target eq.Terms)
+        |> normalize target
+
+    result.X, result.Y
+
+let sample =
+    "A is at 10606,13707
+B is +17,-161 from A
+C is -91,+60 from D
+E is at 10379,13888
+G is +0,-0 from H
+SHOVEL is between F and C
+F is at 9960,13817
+D is between E and B"
+        .Split("\n")
+
+parseInstructions sample
 
 solve "SHOVEL" (parseInstructions sample)
 
