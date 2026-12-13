@@ -1,4 +1,5 @@
 open System
+open System.Collections.Generic
 open System.IO
 
 let get (x, y) (arr: char[,]) =
@@ -106,16 +107,154 @@ let count (arr: char[,]) : int64 =
 
 let partOne = deduceShape >> count
 
-// let sample1 =
-//     "...#..
-// ......
-// F...F.
-// L..7..
-// ......
-// ...#.."
-//         .Split('\n', StringSplitOptions.RemoveEmptyEntries)
+let dirsOf =
+    function
+    | '|' -> [ Top; Bottom ]
+    | '-' -> [ Left; Right ]
+    | 'L' -> [ Top; Right ]
+    | 'J' -> [ Left; Top ]
+    | '7' -> [ Left; Bottom ]
+    | 'F' -> [ Right; Bottom ]
+    | _ -> []
 
-// array2D sample1 |> deduceShape |> print
+let move (x, y) =
+    function
+    | Left -> (x - 1, y)
+    | Top -> (x, y - 1)
+    | Right -> (x + 1, y)
+    | Bottom -> (x, y + 1)
+
+let opposite =
+    function
+    | Left -> Right
+    | Right -> Left
+    | Top -> Bottom
+    | Bottom -> Top
+
+type Chain =
+    | Closed of length: int
+    | Open
+
+let followChain start (arr: char[,]) =
+    let rec walk pos going steps =
+        let next = move pos going
+
+        if next = start then
+            Closed(steps + 1)
+        else
+            match dirsOf (get next arr) |> List.filter (fun d -> d <> opposite going) with
+            | [ d ] -> walk next d (steps + 1)
+            | _ -> Open
+
+    match dirsOf (get start arr) with
+    | [ first; _ ] -> walk start first 0
+    | _ -> Open
+
+let neighbours (x, y) =
+    seq {
+        x - 1, y
+        x + 1, y
+        x, y - 1
+        x, y + 1
+    }
+
+let solve (input: char[,]) =
+    let arr = deduceShape input
+    let undo = Stack<int * int>()
+
+    let cells =
+        [
+            for y in 0 .. Array2D.length1 arr - 1 do
+                for x in 0 .. Array2D.length2 arr - 1 do
+                    (x, y)
+        ]
+
+    let total = cells |> List.filter (fun p -> get p arr <> '#') |> List.length
+
+    let place (x, y) t =
+        arr[y, x] <- t
+        undo.Push((x, y))
+
+    let undoTo mark =
+        while undo.Count > mark do
+            let (x, y) = undo.Pop()
+            arr[y, x] <- '.'
+
+    let closesSmallLoop (x, y) t =
+        if dirsOf t |> List.exists (fun d -> get (move (x, y) d) arr = '.') then
+            false
+        else
+            arr[y, x] <- t
+            let result = followChain (x, y) arr
+            arr[y, x] <- '.'
+
+            match result with
+            | Closed n -> n < total
+            | Open -> false
+
+    let safeCandidates p =
+        candidates p arr |> List.filter (fun t -> not (closesSmallLoop p t))
+
+    let propagate (x, y) =
+        let todo = Queue<int * int>(neighbours (x, y))
+        let mutable ok = true
+
+        while ok && todo.Count > 0 do
+            let p = todo.Dequeue()
+
+            if get p arr = '.' then
+                match safeCandidates p with
+                | [] -> ok <- false
+                | [ t ] ->
+                    place p t
+                    neighbours p |> Seq.iter todo.Enqueue
+                | _ -> ()
+
+        ok
+
+    let rec search () =
+        let best =
+            let options =
+                cells
+                |> Seq.filter (fun p -> get p arr = '.')
+                |> Seq.map (fun p -> p, safeCandidates p)
+                |> Seq.cache
+
+            match options |> Seq.tryFind (fun (_, o) -> o.Length <= 2) with
+            | Some b -> Some b
+            | None -> options |> Seq.sortBy (fun (_, o) -> o.Length) |> Seq.tryHead
+
+        match best with
+        | None ->
+            let firstTile = cells |> List.find (fun p -> get p arr <> '#')
+            followChain firstTile arr = Closed total
+        | Some(target, options) ->
+            options
+            |> List.exists (fun t ->
+                let mark = undo.Count
+                place target t
+
+                if propagate target && search () then
+                    true
+                else
+                    undoTo mark
+                    false)
+
+    if search () then Some arr else None
+
+let partTwo input =
+    match solve input with
+    | Some board -> count board
+    | None -> failwith "no solution"
+
+let sample1 =
+    "...#..
+......
+F...F.
+L..7..
+......
+...#.."
+        .Split('\n', StringSplitOptions.RemoveEmptyEntries)
 
 let sample2 =
     "..........
@@ -132,8 +271,13 @@ L...#...-.
 
 array2D sample2 |> deduceShape |> count
 
+array2D sample2 |> solve |> Option.get |> print
+
+
 let input =
     File.ReadLines(Path.Combine(__SOURCE_DIRECTORY__, "inputs", "day09.txt"))
     |> array2D
 
 partOne input
+
+partTwo input
