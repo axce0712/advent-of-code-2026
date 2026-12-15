@@ -88,16 +88,15 @@ module Range =
         { Min = f range.Min; Max = f range.Max }
 
     let trySplitAt value range =
-        if value < range.Min || value > range.Max then
-            None
-        else
+        if range.Min < value && value <= range.Max then
             Some({ Min = range.Min; Max = value - 1L }, { Min = value; Max = range.Max })
+        else
+            None
 
     let isBetween value range =
         range.Min <= value && value <= range.Max
 
-    let isOverlapping range1 range2 =
-        not (range1.Max < range2.Min || range2.Max < range1.Min)
+Range.trySplitAt 5L { Min = 5L; Max = 5L }
 
 module Interval =
     let unbound = { Range = Range.unbound; Count = 1 }
@@ -110,7 +109,7 @@ module Interval =
             |> Seq.collect (fun i -> [ i.Range.Min; increment i.Range.Max ])
             |> Seq.distinct
             |> Seq.sort
-            
+
         let normalized =
             points
             |> Seq.pairwise
@@ -128,7 +127,7 @@ module Interval =
                     Count = count
                 })
             |> Seq.filter (fun i -> i.Count > 0)
-        
+
         let merged =
             normalized
             |> Seq.fold
@@ -141,7 +140,7 @@ module Interval =
                         :: rest
                     | _ -> i :: acc)
                 []
-        
+
         List.rev merged
 
 let applyOperation operation range =
@@ -174,7 +173,7 @@ let applyInstruction instruction interval =
                 { interval with Range = r2 }
             ]
         | None ->
-            if x > interval.Range.Max then
+            if interval.Range.Max < x then
                 [
                     { interval with
                         Range = applyOperation instruction.Operation interval.Range
