@@ -1,8 +1,6 @@
 open System
 open System.IO
 
-type Range = { Min: int64; Max: int64 }
-
 type Operation =
     | Addition of int64
     | Subtraction of Minuend: int64
@@ -17,7 +15,7 @@ type Instruction =
         Condition: Option<Condition>
     }
 
-type Interval = { Range: Range; Count: Int64 }
+type Interval = { Start: Int64; Count: Int64 }
 
 let parseInstruction (line: string) =
     let span = line.AsSpan().Slice("acc = ".Length)
@@ -71,149 +69,89 @@ let accumulate (start: int64) (instructions: List<Instruction>) =
 
 let partOne (instructions: List<Instruction>) = accumulate 2026 instructions
 
-let mapInf (negInf, posInf) f x =
-    match x with
-    | Int64.MinValue -> negInf
-    | Int64.MaxValue -> posInf
-    | x -> f x
-
-module Range =
-    let unbound =
-        {
-            Min = Int64.MinValue
-            Max = Int64.MaxValue
-        }
-
-    let map f range =
-        { Min = f range.Min; Max = f range.Max }
-
-    let trySplitAt value range =
-        if range.Min < value && value <= range.Max then
-            Some({ Min = range.Min; Max = value - 1L }, { Min = value; Max = range.Max })
-        else
-            None
-
-    let isBetween value range =
-        range.Min <= value && value <= range.Max
-
-Range.trySplitAt 5L { Min = 5L; Max = 5L }
-
 module Interval =
-    let unbound = { Range = Range.unbound; Count = 1 }
+    let getCountAt idx intervals =
+        intervals
+        |> List.pairwise
+        |> List.tryPick (fun (i1, i2) ->
+            if i1.Start <= idx && idx < i2.Start then
+                Some i1.Count
+            else
+                None)
+        |> Option.defaultValue 0L
 
-    let private increment = mapInf (Int64.MinValue, Int64.MaxValue) ((+) 1L)
+    let splitAt value intervals =
+        let below = intervals |> List.filter (fun i -> i.Start < value)
+        let above = intervals |> List.filter (fun i -> i.Start > value)
 
-    let normalizeMany (intervals: List<Interval>) : List<Interval> =
-        let points =
-            intervals
-            |> Seq.collect (fun i -> [ i.Range.Min; increment i.Range.Max ])
-            |> Seq.distinct
-            |> Seq.sort
-
-        let normalized =
-            points
-            |> Seq.pairwise
-            |> Seq.map (fun (lo, hi) ->
-                let count =
-                    intervals
-                    |> List.sumBy (fun i -> if Range.isBetween lo i.Range then i.Count else 0L)
-
-                {
-                    Range =
-                        {
-                            Min = lo
-                            Max = if hi = Int64.MaxValue then hi else hi - 1L
-                        }
-                    Count = count
-                })
-            |> Seq.filter (fun i -> i.Count > 0)
-
-        let merged =
-            normalized
-            |> Seq.fold
-                (fun acc i ->
-                    match acc with
-                    | prev :: rest when prev.Count = i.Count && increment prev.Range.Max = i.Range.Min ->
-                        { prev with
-                            Interval.Range.Max = i.Range.Max
-                        }
-                        :: rest
-                    | _ -> i :: acc)
-                []
-
-        List.rev merged
-
-let applyOperation operation range =
-    match operation with
-    | Addition value -> Range.map (mapInf (Int64.MinValue, Int64.MaxValue) ((+) value)) range
-    | Subtraction value ->
+        below @ [ { Start = value; Count = 0L } ],
         {
-            Min = mapInf (Int64.MaxValue, Int64.MinValue) (fun x -> value - x) range.Max
-            Max = mapInf (Int64.MaxValue, Int64.MinValue) (fun x -> value - x) range.Min
+            Start = value
+            Count = getCountAt value intervals
         }
+        :: above
 
-applyOperation (Addition 15) { Min = 0; Max = 10 }
-applyOperation (Subtraction 15) { Min = 2; Max = 8 }
+    let combine a b =
+        let rec loop acc ca cb a b =
+            match a, b with
+            | [], [] -> List.rev acc
+            | i1 :: ra, i2 :: _ when i1.Start < i2.Start ->
+                loop ({ i1 with Count = i1.Count + cb } :: acc) i1.Count cb ra b
+            | i1 :: _, i2 :: rb when i2.Start < i1.Start ->
+                loop ({ i2 with Count = i2.Count + ca } :: acc) ca i2.Count a rb
+            | i1 :: ra, i2 :: rb -> loop ({ i1 with Count = i1.Count + i2.Count } :: acc) i1.Count i2.Count ra rb
+            | i1 :: ra, [] -> loop ({ i1 with Count = i1.Count + cb } :: acc) i1.Count cb ra []
+            | [], i2 :: rb -> loop ({ i2 with Count = ca + i2.Count } :: acc) ca i2.Count [] rb
 
-let applyInstruction instruction interval =
+        loop [] 0L 0L a b
+
+    let merge intervals =
+        let rec loop acc i1 remaining =
+            match remaining with
+            | [] -> List.rev (i1 :: acc)
+            | i2 :: rest when i1.Count = i2.Count -> loop acc i1 rest
+            | i2 :: rest -> loop (i1 :: acc) i2 rest
+
+        match intervals with
+        | i1 :: rest -> loop [] i1 rest
+        | [] -> []
+
+    let add k intervals =
+        intervals |> List.map (fun i -> { i with Start = i.Start + k })
+
+    let subtract m intervals =
+        match intervals with
+        | [] -> []
+        | i :: _ ->
+            let reflected =
+                intervals
+                |> List.pairwise
+                |> List.map (fun (i1, i2) -> { i1 with Start = m - i2.Start + 1L })
+
+            List.rev ({ Start = m - i.Start + 1L; Count = 0L } :: reflected)
+
+let apply instruction intervals =
+    let op =
+        match instruction.Operation with
+        | Addition k -> Interval.add k
+        | Subtraction m -> Interval.subtract m
+
     match instruction.Condition with
-    | None ->
-        [
-            { interval with
-                Range = applyOperation instruction.Operation interval.Range
-            }
-        ]
-    | Some(LessThan x) ->
-        match Range.trySplitAt x interval.Range with
-        | Some(r1, r2) ->
-            [
-                { interval with
-                    Range = applyOperation instruction.Operation r1
-                }
-                { interval with Range = r2 }
-            ]
-        | None ->
-            if interval.Range.Max < x then
-                [
-                    { interval with
-                        Range = applyOperation instruction.Operation interval.Range
-                    }
-                ]
-            else
-                [ interval ]
-    | Some(GreaterThan x) ->
-        match Range.trySplitAt (x + 1L) interval.Range with
-        | Some(r1, r2) ->
-            [
-                { interval with Range = r1 }
-                { interval with
-                    Range = applyOperation instruction.Operation r2
-                }
-            ]
-        | None ->
-            if x < interval.Range.Min then
-                [
-                    { interval with
-                        Range = applyOperation instruction.Operation interval.Range
-                    }
-                ]
-            else
-                [ interval ]
-
-let step instruction intervals =
-    intervals
-    |> List.collect (applyInstruction instruction)
-    |> Interval.normalizeMany
+    | None -> op intervals
+    | Some(LessThan t) ->
+        let below, rest = Interval.splitAt t intervals
+        Interval.combine (op below) rest |> Interval.merge
+    | Some(GreaterThan t) ->
+        let rest, above = Interval.splitAt (t + 1L) intervals
+        Interval.combine rest (op above) |> Interval.merge
 
 let partTwo instructions =
-    let intervals =
-        instructions
-        |> List.fold (fun acc instruction -> step instruction acc) [ Interval.unbound ]
+    let bound = 1L <<< 52
+    let start = [ { Start = -bound; Count = 1L }; { Start = bound + 1L; Count = 0L } ]
 
-    let intervalWith2026 =
-        intervals |> List.find (fun i -> Range.isBetween 2026 i.Range)
-
-    intervalWith2026.Count
+    instructions
+    |> List.fold (fun acc i -> apply i acc) start
+    |> Interval.getCountAt 2026L
 
 let sample =
     "acc = acc + 48 if acc < 460
